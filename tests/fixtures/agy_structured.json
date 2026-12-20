@@ -1,0 +1,28 @@
+{
+  "status": "SUCCESS",
+  "response": "pong\n{\"answer\":\"pong\"}\n",
+  "duration_seconds": 16.453302,
+  "num_turns": 2,
+  "structured_output": {
+    "answer": "pong"
+  },
+  "json_schema": {
+    "type": "object",
+    "properties": {
+      "answer": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "answer"
+    ],
+    "additionalProperties": false
+  },
+  "usage": {
+    "input_tokens": 18603,
+    "output_tokens": 1281,
+    "thinking_tokens": 1262,
+    "cache_read_tokens": 12887,
+    "total_tokens": 19884
+  }
+}
