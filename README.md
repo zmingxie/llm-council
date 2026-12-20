@@ -93,7 +93,7 @@ uv run python -m backend.cli "Review this branch for correctness bugs." --repo ~
 - A member that fails or times out (`--timeout`, default 900 s) is reported in the transcript, and the council carries on without it.
 - The transcript is Markdown: the final answer, the aggregate ranking, every answer and every review.
 
-**What members can see and change.** Every member runs in a temporary copy made with `git archive` from `--ref` (default `HEAD`). The copy holds tracked files only, so `.env`, ignored data and uncommitted edits never reach a model, and it has no `.git`. Claude Code gets only `Read`, `Grep` and `Glob`; Codex runs with `--sandbox read-only`. Antigravity's `--sandbox` restricts its terminal but does not stop file writes, so it relies on the temporary copy. Everything in the copy, and the diff given with `--diff-base`, is sent to each member's provider.
+**What members can see and change.** Each agent call runs in its own temporary copy, made with `git archive` from `--ref` (default `HEAD`) and deleted afterwards. The copy holds tracked files only, so `.env`, ignored data and uncommitted edits never reach a model, and it has no `.git`. Claude Code gets only the `Read`, `Grep` and `Glob` tools and no MCP servers. Codex runs with `--sandbox read-only`. Antigravity's `--sandbox` restricts its terminal but does not stop file writes. A write lands in that call's copy, so other members never see it, but nothing stops Antigravity from writing by absolute path outside the copy. Leave `agy` out of `--members` when that matters. Everything in the copy, and the diff given with `--diff-base`, goes to each member's provider. A timeout or Ctrl-C stops each agent together with its child processes.
 
 Run the tests with `uv run pytest`.
 

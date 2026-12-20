@@ -2,7 +2,7 @@
 
     uv run python -m backend.cli "Should X be a migration or a view?" --repo ~/dev/keel
 
-Stage 1: every member answers on its own, reading a snapshot of the repo.
+Stage 1: every member answers on its own, reading its own snapshot of the repo.
 Stage 2: every member critiques and ranks the anonymized answers (JSON schema).
 Stage 3: the chairman writes one answer from the answers and the reviews.
 The transcript goes to stdout as Markdown, or to --out.
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .agents import AgentResult, AgentSpec, run_agent
-from .snapshot import diff_text, export_snapshot
+from .snapshot import diff_text, export_snapshot, resolve_commit
 
 DEFAULT_MEMBERS = "claude,codex,agy"
 DEFAULT_CHAIRMAN = "claude"
@@ -107,6 +107,26 @@ def clean_ranking(ranking: Sequence[str], valid: Sequence[str]) -> List[str]:
     return seen
 
 
+def review_is_valid(structured: Any) -> bool:
+    """True when a review matches REVIEW_SCHEMA closely enough to use."""
+    if not isinstance(structured, dict):
+        return False
+    ranking, critiques = structured.get("ranking"), structured.get("critiques")
+    if not isinstance(ranking, list) or not all(isinstance(x, str) for x in ranking):
+        return False
+    if not isinstance(critiques, list):
+        return False
+    keys = ("label", "strengths", "weaknesses")
+    return all(isinstance(c, dict) and all(isinstance(c.get(k), str) for k in keys) for c in critiques)
+
+
+def checked_review(result: AgentResult) -> AgentResult:
+    if result.ok and not review_is_valid(result.structured):
+        return AgentResult(result.member, False, text=result.text,
+                           error="review does not match the review schema", duration_s=result.duration_s)
+    return result
+
+
 def aggregate_rankings(rankings: Sequence[Sequence[str]], label_to_member: Dict[str, str]) -> List[Dict[str, Any]]:
     positions: Dict[str, List[int]] = defaultdict(list)
     for ranking in rankings:
@@ -124,18 +144,17 @@ def _failure_line(result: AgentResult) -> str:
     return f"- **{result.member}** failed after {result.duration_s:.0f}s: {result.error}"
 
 
-Runner = Any  # async (spec, prompt, cwd, schema) -> AgentResult
+Runner = Any  # async (spec, prompt, schema) -> AgentResult
 
 
 async def run_council(
     question: str,
     members: Sequence[AgentSpec],
     chairman: AgentSpec,
-    cwd: Path,
     context: str,
     runner: Runner,
 ) -> Dict[str, Any]:
-    stage1 = await asyncio.gather(*(runner(m, stage1_prompt(context, question), cwd, None) for m in members))
+    stage1 = await asyncio.gather(*(runner(m, stage1_prompt(context, question), None) for m in members))
     answered = [r for r in stage1 if r.ok]
     out: Dict[str, Any] = {"stage1": stage1, "stage2": [], "aggregate": [], "label_to_member": {}, "stage3": None}
     if not answered:
@@ -148,13 +167,14 @@ async def run_council(
 
     review_prompt = stage2_prompt(context, question, answers)
     reviewers = [m for m in members if m.name in label_to_member.values()]
-    stage2 = await asyncio.gather(*(runner(m, review_prompt, cwd, REVIEW_SCHEMA) for m in reviewers))
+    stage2 = [checked_review(r) for r in
+              await asyncio.gather(*(runner(m, review_prompt, REVIEW_SCHEMA) for m in reviewers))]
     out["stage2"] = stage2
     rankings = [clean_ranking(r.structured.get("ranking", []), labels) for r in stage2 if r.ok]
     out["aggregate"] = aggregate_rankings(rankings, label_to_member)
 
     review_texts = [r.text for r in stage2 if r.ok]
-    out["stage3"] = await runner(chairman, stage3_prompt(context, question, answers, review_texts), cwd, None)
+    out["stage3"] = await runner(chairman, stage3_prompt(context, question, answers, review_texts), None)
     return out
 
 
@@ -216,26 +236,30 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parse_args(argv)
-    question = sys.stdin.read() if args.question == "-" else args.question
+    question = (sys.stdin.read() if args.question == "-" else args.question).strip()
+    if not question:
+        raise SystemExit("council: the question is empty")
     members = [AgentSpec.parse(m) for m in args.members.split(",") if m.strip()]
     if len({m.name for m in members}) != len(members):
         raise SystemExit("council: --members lists the same member twice")
     chairman = AgentSpec.parse(args.chairman)
     repo = args.repo.expanduser().resolve()
 
-    async def runner(spec, prompt, cwd, schema):
-        print(f"council: {spec.name} started", file=sys.stderr)
-        result = await run_agent(spec, prompt, cwd, schema, timeout_s=args.timeout)
+    commit = resolve_commit(repo, args.ref)
+    diff = diff_text(repo, args.diff_base, commit) if args.diff_base else None
+    context = build_context(commit, diff, f"{args.diff_base}...{args.ref}" if diff else None)
+
+    async def runner(spec, prompt, schema):
+        # A fresh copy per call: no member sees another member's writes.
+        with tempfile.TemporaryDirectory(prefix="council-snapshot-") as tmp:
+            export_snapshot(repo, commit, Path(tmp))
+            print(f"council: {spec.name} started", file=sys.stderr)
+            result = await run_agent(spec, prompt, Path(tmp), schema, timeout_s=args.timeout)
         status = "done" if result.ok else f"failed: {result.error}"
         print(f"council: {spec.name} {status} ({result.duration_s:.0f}s)", file=sys.stderr)
         return result
 
-    with tempfile.TemporaryDirectory(prefix="council-snapshot-") as tmp:
-        snapshot = Path(tmp)
-        commit = export_snapshot(repo, args.ref, snapshot)
-        diff = diff_text(repo, args.diff_base, args.ref) if args.diff_base else None
-        context = build_context(commit, diff, f"{args.diff_base}...{args.ref}" if diff else None)
-        result = asyncio.run(run_council(question, members, chairman, snapshot, context, runner))
+    result = asyncio.run(run_council(question, members, chairman, context, runner))
 
     transcript = render_markdown(question, commit, result)
     if args.out:

@@ -8,6 +8,7 @@ supports it; callers should still point cwd at a disposable snapshot.
 import asyncio
 import json
 import os
+import signal
 import tempfile
 import time
 from dataclasses import dataclass
@@ -19,6 +20,14 @@ KINDS = ("claude", "codex", "agy")
 # Environment variables that make a child agent act on the parent's terminal
 # session (Rex and herdr status hooks, session renames).
 _STRIPPED_ENV_PREFIXES = ("REX_", "HERDR_")
+
+# agy has no stdin prompt in text mode, and a prompt carrying a diff and every
+# answer can exceed the OS argument limit, so agy reads its prompt from a file.
+AGY_PROMPT_FILE = ".council-prompt.md"
+AGY_POINTER = (
+    f"Read the file {AGY_PROMPT_FILE} in the working directory. It holds your full "
+    "instructions. Follow them and reply with the answer they ask for."
+)
 
 
 @dataclass(frozen=True)
@@ -52,19 +61,25 @@ class AgentResult:
 
 def build_command(
     spec: AgentSpec,
-    prompt: str,
     cwd: Path,
     schema: Optional[Dict[str, Any]],
     schema_file: Optional[Path],
     last_message_file: Optional[Path],
 ) -> List[str]:
-    """Return the argv that runs one headless, read-only turn of the agent."""
+    """Return the argv that runs one headless turn of the agent.
+
+    claude and codex read the prompt from stdin; agy reads AGY_PROMPT_FILE.
+    """
     if spec.kind == "claude":
         argv = [
-            "claude", "-p", prompt,
+            "claude", "-p",
             "--output-format", "json",
             "--permission-mode", "dontAsk",
+            # --tools limits which built-in tools exist at all, so allow rules
+            # in the user's own settings cannot add Bash, Edit or Write.
+            "--tools", "Read,Grep,Glob",
             "--allowedTools", "Read", "Grep", "Glob",
+            "--strict-mcp-config",
         ]
         if schema is not None:
             argv += ["--json-schema", json.dumps(schema)]
@@ -81,10 +96,10 @@ def build_command(
             argv += ["--output-schema", str(schema_file)]
         if spec.model:
             argv += ["-m", spec.model]
-        argv.append(prompt)
+        argv.append("-")
         return argv
     elif spec.kind == "agy":
-        argv = ["agy", "-p", prompt, "--sandbox", "--output-format", "json"]
+        argv = ["agy", "-p", AGY_POINTER, "--sandbox", "--output-format", "json"]
         if schema is not None:
             argv += ["--json-schema", json.dumps(schema)]
     else:
@@ -144,7 +159,11 @@ async def run_agent(
     schema: Optional[Dict[str, Any]] = None,
     timeout_s: float = 900.0,
 ) -> AgentResult:
-    """Run one agent turn. Failures come back as ok=False with the reason."""
+    """Run one agent turn. Failures come back as ok=False with the reason.
+
+    cwd should be a disposable copy owned by this call alone: agy writes its
+    prompt file there, and agy can edit files.
+    """
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="council-agent-") as tmp:
         tmp_path = Path(tmp)
@@ -154,26 +173,37 @@ async def run_agent(
             schema_file.write_text(json.dumps(schema))
         last_message_file = tmp_path / "last_message.txt"
 
-        argv = build_command(spec, prompt, cwd, schema, schema_file, last_message_file)
+        argv = build_command(spec, cwd, schema, schema_file, last_message_file)
+        stdin_data = prompt.encode()
+        if spec.kind == "agy":
+            (cwd / AGY_PROMPT_FILE).write_text(prompt)
+            stdin_data = b""
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv,
                 cwd=str(cwd),
                 env=child_env(),
-                stdin=asyncio.subprocess.DEVNULL,
+                stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                # Own process group, so a timeout or Ctrl-C also stops the
+                # agent's children (sandbox shells, MCP servers, subagents).
+                start_new_session=True,
             )
         except FileNotFoundError:
             return AgentResult(spec.name, False, error=f"{argv[0]} is not on PATH")
+        except OSError as exc:
+            return AgentResult(spec.name, False, error=f"could not start {argv[0]}: {exc}")
 
         try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
+            stdout, stderr = await asyncio.wait_for(proc.communicate(stdin_data), timeout=timeout_s)
         except asyncio.TimeoutError:
-            proc.kill()
-            await proc.wait()
+            await _kill_group(proc)
             return AgentResult(spec.name, False, error=f"timed out after {timeout_s:.0f}s",
                                duration_s=time.monotonic() - start)
+        except asyncio.CancelledError:
+            await _kill_group(proc)
+            raise
 
         duration = time.monotonic() - start
         if proc.returncode != 0:
@@ -184,3 +214,11 @@ async def run_agent(
         result = parse_output(spec, stdout.decode(errors="replace"), last_message, schema is not None)
         result.duration_s = duration
         return result
+
+
+async def _kill_group(proc: asyncio.subprocess.Process) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    await proc.wait()

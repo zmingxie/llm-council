@@ -13,13 +13,17 @@ def _git(repo: Path, *args: str) -> bytes:
     return result.stdout
 
 
+def resolve_commit(repo: Path, ref: str) -> str:
+    return _git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
+
+
 def export_snapshot(repo: Path, ref: str, dest: Path) -> str:
     """Extract the tracked files of `ref` into `dest` and return the commit id.
 
     Ignored and untracked files (.env, local data) are never copied, and the
     copy has no .git, so an agent that writes to it cannot touch the repo.
     """
-    commit = _git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
+    commit = resolve_commit(repo, ref)
     archive = _git(repo, "archive", "--format=tar", commit)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(dest, filter="data")

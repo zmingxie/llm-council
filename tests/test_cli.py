@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 
 from backend.agents import AgentResult, AgentSpec
-from backend.cli import REVIEW_SCHEMA, clean_ranking, render_markdown, run_council
+from backend.cli import REVIEW_SCHEMA, clean_ranking, main, render_markdown, review_is_valid, run_council
 from backend.snapshot import diff_text, export_snapshot
 
 
@@ -60,7 +60,7 @@ def test_run_council_end_to_end_with_fake_members(tmp_path):
     rankings = {"claude": ["Response B", "Response A"], "codex": ["Response B", "Response A", "Response Q"]}
     calls = []
 
-    async def runner(spec, prompt, cwd, schema):
+    async def runner(spec, prompt, schema):
         calls.append((spec.name, schema is not None))
         if schema is None and "You chair the council" in prompt:
             return AgentResult(spec.name, True, text="final answer")
@@ -73,7 +73,7 @@ def test_run_council_end_to_end_with_fake_members(tmp_path):
                       "ranking": rankings[spec.name]}
         return AgentResult(spec.name, True, text="review", structured=structured)
 
-    result = asyncio.run(run_council("Q?", members, AgentSpec("claude"), tmp_path, "ctx", runner))
+    result = asyncio.run(run_council("Q?", members, AgentSpec("claude"), "ctx", runner))
 
     assert result["label_to_member"] == {"Response A": "claude", "Response B": "codex"}
     assert result["aggregate"] == [
@@ -92,9 +92,43 @@ def test_run_council_end_to_end_with_fake_members(tmp_path):
 
 
 def test_run_council_with_no_answers_skips_later_stages(tmp_path):
-    async def runner(spec, prompt, cwd, schema):
+    async def runner(spec, prompt, schema):
         return AgentResult(spec.name, False, error="down")
 
-    result = asyncio.run(run_council("Q?", [AgentSpec("codex")], AgentSpec("claude"), tmp_path, "ctx", runner))
+    result = asyncio.run(run_council("Q?", [AgentSpec("codex")], AgentSpec("claude"), "ctx", runner))
     assert result["stage2"] == [] and result["stage3"] is None
     assert "no final answer" in render_markdown("Q?", "abc", result)
+
+
+def test_review_shape_check():
+    good = {"critiques": [{"label": "Response A", "strengths": "s", "weaknesses": "w"}], "ranking": ["Response A"]}
+    assert review_is_valid(good)
+    assert not review_is_valid(["Response A"])
+    assert not review_is_valid({"critiques": [], "ranking": "Response A"})
+    assert not review_is_valid({"critiques": [{"label": "Response A", "notes": "n"}], "ranking": []})
+
+
+def test_malformed_review_counts_as_failed_reviewer():
+    async def runner(spec, prompt, schema):
+        if schema is None:
+            return AgentResult(spec.name, True, text=f"answer {spec.name}")
+        bad = {"critiques": [{"label": "Response A", "notes": "n"}], "ranking": ["Response A"]}
+        good = {"critiques": [], "ranking": ["Response B", "Response A"]}
+        return AgentResult(spec.name, True, structured=bad if spec.kind == "agy" else good)
+
+    members = [AgentSpec("codex"), AgentSpec("agy")]
+    result = asyncio.run(run_council("Q?", members, AgentSpec("codex"), "ctx", runner))
+    agy_review = [r for r in result["stage2"] if r.member == "agy"][0]
+    assert not agy_review.ok and "review schema" in agy_review.error
+    assert result["aggregate"] == [
+        {"member": "agy", "average_rank": 1.0, "votes": 1},
+        {"member": "codex", "average_rank": 2.0, "votes": 1},
+    ]
+    assert "**agy** failed" in render_markdown("Q?", "abc", result)
+
+
+def test_empty_question_is_rejected_before_any_agent_runs(tmp_path, monkeypatch):
+    import io, pytest
+    monkeypatch.setattr("sys.stdin", io.StringIO("  \n"))
+    with pytest.raises(SystemExit, match="question is empty"):
+        main(["-", "--repo", str(tmp_path)])

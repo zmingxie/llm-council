@@ -2,11 +2,12 @@ import asyncio
 import json
 import os
 import stat
+import time
 from pathlib import Path
 
 import pytest
 
-from backend.agents import AgentSpec, build_command, parse_output, run_agent
+from backend.agents import AGY_POINTER, AGY_PROMPT_FILE, AgentSpec, build_command, parse_output, run_agent
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"],
@@ -22,9 +23,11 @@ def test_spec_parse_kind_and_model():
 
 
 def test_claude_command_grants_only_read_tools(tmp_path):
-    argv = build_command(AgentSpec("claude", "sonnet"), "q", tmp_path, SCHEMA, None, None)
-    assert argv[:3] == ["claude", "-p", "q"]
+    argv = build_command(AgentSpec("claude", "sonnet"), tmp_path, SCHEMA, None, None)
+    assert argv[:2] == ["claude", "-p"]
     assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
+    assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
+    assert "--strict-mcp-config" in argv
     allowed = argv[argv.index("--allowedTools") + 1: argv.index("--allowedTools") + 4]
     assert allowed == ["Read", "Grep", "Glob"]
     assert json.loads(argv[argv.index("--json-schema") + 1]) == SCHEMA
@@ -32,7 +35,7 @@ def test_claude_command_grants_only_read_tools(tmp_path):
 
 
 def test_codex_command_is_read_only_and_prompt_last(tmp_path):
-    argv = build_command(AgentSpec("codex", "gpt-5"), "q", tmp_path, SCHEMA,
+    argv = build_command(AgentSpec("codex", "gpt-5"), tmp_path, SCHEMA,
                          tmp_path / "s.json", tmp_path / "last.txt")
     assert argv[:2] == ["codex", "exec"]
     assert argv[argv.index("-s") + 1] == "read-only"
@@ -40,12 +43,12 @@ def test_codex_command_is_read_only_and_prompt_last(tmp_path):
     assert argv[argv.index("--output-schema") + 1] == str(tmp_path / "s.json")
     assert argv[argv.index("-o") + 1] == str(tmp_path / "last.txt")
     assert argv[argv.index("-m") + 1] == "gpt-5"
-    assert argv[-1] == "q"
+    assert argv[-1] == "-"  # prompt from stdin
 
 
-def test_agy_command_uses_sandbox_without_schema(tmp_path):
-    argv = build_command(AgentSpec("agy"), "q", tmp_path, None, None, None)
-    assert argv == ["agy", "-p", "q", "--sandbox", "--output-format", "json"]
+def test_agy_command_points_at_prompt_file(tmp_path):
+    argv = build_command(AgentSpec("agy"), tmp_path, None, None, None)
+    assert argv == ["agy", "-p", AGY_POINTER, "--sandbox", "--output-format", "json"]
 
 
 # Fixtures are real outputs of each CLI asked to reply "pong" under the
@@ -98,11 +101,29 @@ def test_run_agent_runs_cli_in_cwd_without_rex_env(fake_bin, tmp_path, monkeypat
     work = tmp_path / "work"
     work.mkdir()
     _fake_cli(fake_bin, "claude",
-              'printf \'{"subtype":"success","is_error":false,"result":"%s|%s|%s|%s"}\' '
-              '"$(pwd -P)" "${REX_BLOCK:-unset}" "${HERDR_ENV:-unset}" "$KEEP_ME"\n')
-    result = asyncio.run(run_agent(AgentSpec("claude"), "q", work))
+              'printf \'{"subtype":"success","is_error":false,"result":"%s|%s|%s|%s|%s"}\' '
+              '"$(pwd -P)" "${REX_BLOCK:-unset}" "${HERDR_ENV:-unset}" "$KEEP_ME" "$(cat)"\n')
+    result = asyncio.run(run_agent(AgentSpec("claude"), "the prompt", work))
     assert result.ok, result.error
-    assert result.text == f"{work.resolve()}|unset|unset|yes"
+    assert result.text == f"{work.resolve()}|unset|unset|yes|the prompt"
+
+
+def test_run_agent_sends_large_prompt_without_argv(fake_bin, tmp_path):
+    # 2 MiB is over macOS ARG_MAX (1 MiB) and Linux's 128 KiB per-argument limit.
+    prompt = "x" * (2 * 1024 * 1024)
+    _fake_cli(fake_bin, "codex",
+              'while [ "$1" != "-o" ]; do shift; done; wc -c | tr -d " " > "$2"\n')
+    result = asyncio.run(run_agent(AgentSpec("codex"), prompt, tmp_path))
+    assert result.ok, result.error
+    assert result.text == str(len(prompt))
+
+
+def test_run_agent_gives_agy_its_prompt_in_a_file(fake_bin, tmp_path):
+    _fake_cli(fake_bin, "agy",
+              f'printf \'{{"status":"SUCCESS","response":"%s"}}\' "$(cat {AGY_PROMPT_FILE})"\n')
+    result = asyncio.run(run_agent(AgentSpec("agy"), "full instructions", tmp_path))
+    assert result.ok, result.error
+    assert result.text == "full instructions"
 
 
 def test_run_agent_reports_exit_code_and_stderr(fake_bin, tmp_path):
@@ -116,6 +137,26 @@ def test_run_agent_times_out(fake_bin, tmp_path):
     _fake_cli(fake_bin, "agy", "exec sleep 5\n")
     result = asyncio.run(run_agent(AgentSpec("agy"), "q", tmp_path, timeout_s=0.2))
     assert not result.ok and "timed out" in result.error
+
+
+def test_run_agent_timeout_kills_child_processes(fake_bin, tmp_path):
+    pid_file = tmp_path / "child.pid"
+    _fake_cli(fake_bin, "agy", f"sleep 30 &\necho $! > {pid_file}\nwait\n")
+    result = asyncio.run(run_agent(AgentSpec("agy"), "q", tmp_path, timeout_s=0.5))
+    assert not result.ok and "timed out" in result.error
+    child = int(pid_file.read_text())
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline and _alive(child):
+        time.sleep(0.05)
+    assert not _alive(child)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def test_run_agent_missing_binary(fake_bin, tmp_path):
