@@ -80,6 +80,9 @@ def build_command(
             "--tools", "Read,Grep,Glob",
             "--allowedTools", "Read", "Grep", "Glob",
             "--strict-mcp-config",
+            # Skip the user's settings, plugins and hooks. A one-word reply
+            # measured 16k input tokens without this and 6k with it.
+            "--setting-sources", "project",
         ]
         if schema is not None:
             argv += ["--json-schema", json.dumps(schema)]

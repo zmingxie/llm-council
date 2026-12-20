@@ -28,6 +28,7 @@ def test_claude_command_grants_only_read_tools(tmp_path):
     assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
     assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
     assert "--strict-mcp-config" in argv
+    assert argv[argv.index("--setting-sources") + 1] == "project"
     allowed = argv[argv.index("--allowedTools") + 1: argv.index("--allowedTools") + 4]
     assert allowed == ["Read", "Grep", "Glob"]
     assert json.loads(argv[argv.index("--json-schema") + 1]) == SCHEMA
