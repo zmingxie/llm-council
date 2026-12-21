@@ -1,0 +1,13 @@
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "stop_reason": "tool_use",
+  "num_turns": 2,
+  "result": "{\"answer\":\"pong\"}",
+  "structured_output": {
+    "answer": "pong"
+  },
+  "total_cost_usd": 0.514644,
+  "permission_denials": []
+}

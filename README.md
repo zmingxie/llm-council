@@ -79,6 +79,24 @@ npm run dev
 
 Then open http://localhost:5173 in your browser.
 
+## Council of local coding agents (CLI)
+
+`backend/cli.py` runs the same three stages with the coding-agent CLIs on this machine instead of OpenRouter: Claude Code (`claude`), Codex (`codex`) and Antigravity (`agy`). Each member reads the repository it is asked about, so the council can answer questions about real code. It uses each CLI's own sign-in, so no API key is needed.
+
+```bash
+uv run python -m backend.cli "Should the import step validate totals before or after dedup?" --repo ~/dev/myproject
+uv run python -m backend.cli "Review this branch for correctness bugs." --repo ~/dev/myproject --diff-base main --out review.md
+```
+
+- `--members` takes a comma-separated `kind[:model]` list (default `claude,codex,agy`), and `--chairman` takes one (default `claude`).
+- Stage 2 uses each CLI's JSON-schema output, so rankings are not parsed from free text.
+- A member that fails or times out (`--timeout`, default 900 s) is reported in the transcript, and the council carries on without it.
+- The transcript is Markdown: the final answer, the aggregate ranking, every answer and every review.
+
+**What members can see and change.** Each agent call runs in its own temporary copy, made with `git archive` from `--ref` (default `HEAD`) and deleted afterwards. The copy holds tracked files only, so `.env`, ignored data and uncommitted edits never reach a model, and it has no `.git`. Claude Code gets only the `Read`, `Grep` and `Glob` tools, no MCP servers, and only the project's own settings, so your user settings, plugins and hooks do not load. Codex runs with `--sandbox read-only`. Antigravity's `--sandbox` restricts its terminal but does not stop file writes. A write lands in that call's copy, so other members never see it, but nothing stops Antigravity from writing by absolute path outside the copy. Leave `agy` out of `--members` when that matters. Everything in the copy, and the diff given with `--diff-base`, goes to each member's provider. A timeout or Ctrl-C stops each agent together with its child processes.
+
+Run the tests with `uv run pytest`.
+
 ## Tech Stack
 
 - **Backend:** FastAPI (Python 3.10+), async httpx, OpenRouter API
