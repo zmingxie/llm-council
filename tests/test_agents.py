@@ -47,6 +47,7 @@ def test_codex_command_is_read_only_and_prompt_last(tmp_path):
     overrides = [argv[i + 1] for i, a in enumerate(argv) if a == "-c"]
     assert 'web_search="disabled"' in overrides
     assert 'default_permissions="llm-council"' in overrides
+    assert "permissions.llm-council.network.enabled=false" in overrides
     profile = next(o for o in overrides if o.startswith("permissions.llm-council.filesystem="))
     assert '":minimal"="read"' in profile
     assert '":workspace_roots"={"."="read"}' in profile

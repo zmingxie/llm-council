@@ -69,7 +69,7 @@ def codex_read_only_config() -> List[str]:
     starts from; it denies everything else. :minimal also opens the temp dirs
     for reading and writing, so they are denied; the workspace, a snapshot
     inside the temp dir, stays readable because its grant is more specific.
-    Web search is off too.
+    Network access and web search are off too.
     """
     grants = {":minimal": "read"}
     for temp in {os.path.realpath("/tmp"), os.path.realpath(tempfile.gettempdir())}:
@@ -84,6 +84,7 @@ def codex_read_only_config() -> List[str]:
         "-c", 'web_search="disabled"',
         "-c", f'default_permissions="{CODEX_PROFILE}"',
         "-c", f"permissions.{CODEX_PROFILE}.filesystem={{{', '.join(entries)}}}",
+        "-c", f"permissions.{CODEX_PROFILE}.network.enabled=false",
     ]
 
 
