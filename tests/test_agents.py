@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import stat
+import tempfile
 import time
 from pathlib import Path
 
@@ -29,8 +30,9 @@ def test_claude_command_grants_only_read_tools(tmp_path):
     assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
     assert "--strict-mcp-config" in argv
     assert argv[argv.index("--setting-sources") + 1] == "project"
-    allowed = argv[argv.index("--allowedTools") + 1: argv.index("--allowedTools") + 4]
-    assert allowed == ["Read", "Grep", "Glob"]
+    # A bare "Read" allow rule would let dontAsk read any file on the machine.
+    assert "--allowedTools" not in argv
+    assert argv[argv.index("--disallowedTools") + 1] == "Read(~/**)"
     assert json.loads(argv[argv.index("--json-schema") + 1]) == SCHEMA
     assert argv[-2:] == ["--model", "sonnet"]
 
@@ -39,7 +41,20 @@ def test_codex_command_is_read_only_and_prompt_last(tmp_path):
     argv = build_command(AgentSpec("codex", "gpt-5"), tmp_path, SCHEMA,
                          tmp_path / "s.json", tmp_path / "last.txt")
     assert argv[:2] == ["codex", "exec"]
-    assert argv[argv.index("-s") + 1] == "read-only"
+    # The read-only sandbox reads the whole disk, so a permission profile
+    # replaces it. Key names come from the codex permissions docs.
+    assert "-s" not in argv
+    overrides = [argv[i + 1] for i, a in enumerate(argv) if a == "-c"]
+    assert 'web_search="disabled"' in overrides
+    assert 'default_permissions="llm-council"' in overrides
+    assert "permissions.llm-council.network.enabled=false" in overrides
+    profile = next(o for o in overrides if o.startswith("permissions.llm-council.filesystem="))
+    assert '":minimal"="read"' in profile
+    assert '":workspace_roots"={"."="read"}' in profile
+    assert '"write"' not in profile
+    # Measured: :minimal alone let codex read and write /private/tmp.
+    assert f'{json.dumps(os.path.realpath("/tmp"))}="deny"' in profile
+    assert f'{json.dumps(os.path.realpath(tempfile.gettempdir()))}="deny"' in profile
     assert argv[argv.index("-C") + 1] == str(tmp_path)
     assert argv[argv.index("--output-schema") + 1] == str(tmp_path / "s.json")
     assert argv[argv.index("-o") + 1] == str(tmp_path / "last.txt")
@@ -49,7 +64,31 @@ def test_codex_command_is_read_only_and_prompt_last(tmp_path):
 
 def test_agy_command_points_at_prompt_file(tmp_path):
     argv = build_command(AgentSpec("agy"), tmp_path, None, None, None)
-    assert argv == ["agy", "-p", AGY_POINTER, "--sandbox", "--output-format", "json"]
+    assert argv[:3] == ["agy", "-p", AGY_POINTER]
+    assert "--sandbox" in argv
+    assert argv[argv.index("--output-format") + 1] == "json"
+
+
+def test_agy_command_is_read_only(tmp_path):
+    # Expected values come from agy's permissions docs: agentMode "" is the
+    # default mode, and these deny rules block writes, shell, MCP and web.
+    argv = build_command(AgentSpec("agy"), tmp_path, None, None, None)
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    assert settings["agentMode"] == ""
+    assert settings["toolPermission"] == "request-review"
+    assert settings["allowNonWorkspaceAccess"] is False
+    assert set(settings["permissions"]["deny"]) >= {
+        f"read_file({Path.home()})",
+        "write_file(*)", "command(*)", "mcp(*)", "read_url(*)", "execute_url(*)"}
+    assert "read_file(*)" not in settings["permissions"]["deny"]
+
+
+def test_parse_fails_agy_turn_ended_by_denied_tool():
+    # Real agy output after a read outside the workspace was soft-denied.
+    stdout = (FIXTURES / "agy_denied.json").read_text()
+    result = parse_output(AgentSpec("agy"), stdout, None, want_structured=False)
+    assert not result.ok
+    assert "denied read_file" in result.error
 
 
 # Fixtures are real outputs of each CLI asked to reply "pong" under the

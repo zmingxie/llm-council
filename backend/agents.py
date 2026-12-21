@@ -8,6 +8,7 @@ supports it; callers should still point cwd at a disposable snapshot.
 import asyncio
 import json
 import os
+import shutil
 import signal
 import tempfile
 import time
@@ -26,8 +27,65 @@ _STRIPPED_ENV_PREFIXES = ("REX_", "HERDR_")
 AGY_PROMPT_FILE = ".council-prompt.md"
 AGY_POINTER = (
     f"Read the file {AGY_PROMPT_FILE} in the working directory. It holds your full "
-    "instructions. Follow them and reply with the answer they ask for."
+    "instructions. Follow them and reply with the answer they ask for. Shell "
+    "commands, file edits, web access and subagents are disabled for this task, so "
+    "use only your file-reading tools on files in the working directory."
 )
+# Session-only settings that make agy read-only. Unset, agentMode defaults to
+# "auto", which edits workspace files, creates files and reads any file outside
+# the workspace without asking. In the default mode ("") with request-review,
+# headless agy soft-denies every action that would need approval, which covers
+# reads outside the workspace. The deny rules block what is left: file writes,
+# shell commands (a shell can write and read anywhere the sandbox allows, such
+# as the temp dir), MCP tools and web access. Deny beats allow, so the home
+# rule also overrides read grants saved in the user's agy settings. Snapshots
+# live in the system temp dir, outside home.
+AGY_SETTINGS = {
+    "agentMode": "",
+    "toolPermission": "request-review",
+    "allowNonWorkspaceAccess": False,
+    "permissions": {
+        "deny": [
+            f"read_file({Path.home()})",
+            "write_file(*)",
+            "command(*)",
+            "mcp(*)",
+            "read_url(*)",
+            "execute_url(*)",
+        ],
+    },
+}
+
+
+CODEX_PROFILE = "llm-council"
+
+
+def codex_read_only_config() -> List[str]:
+    """Return codex -c overrides for a profile that reads only the workspace.
+
+    The read-only sandbox still reads any file on the machine. This permission
+    profile grants reads to the workspace (the -C directory), the platform paths
+    common tools need, and codex's own bin directories, which its sandbox helper
+    starts from; it denies everything else. :minimal also opens the temp dirs
+    for reading and writing, so they are denied; the workspace, a snapshot
+    inside the temp dir, stays readable because its grant is more specific.
+    Network access and web search are off too.
+    """
+    grants = {":minimal": "read"}
+    for temp in {os.path.realpath("/tmp"), os.path.realpath(tempfile.gettempdir())}:
+        grants[temp] = "deny"
+    binary = shutil.which("codex")
+    if binary:
+        grants[os.path.dirname(binary)] = "read"
+        grants[os.path.dirname(os.path.realpath(binary))] = "read"
+    entries = [f"{json.dumps(path)}={json.dumps(mode)}" for path, mode in grants.items()]
+    entries.append('":workspace_roots"={"."="read"}')
+    return [
+        "-c", 'web_search="disabled"',
+        "-c", f'default_permissions="{CODEX_PROFILE}"',
+        "-c", f"permissions.{CODEX_PROFILE}.filesystem={{{', '.join(entries)}}}",
+        "-c", f"permissions.{CODEX_PROFILE}.network.enabled=false",
+    ]
 
 
 @dataclass(frozen=True)
@@ -78,7 +136,10 @@ def build_command(
             # --tools limits which built-in tools exist at all, so allow rules
             # in the user's own settings cannot add Bash, Edit or Write.
             "--tools", "Read,Grep,Glob",
-            "--allowedTools", "Read", "Grep", "Glob",
+            # No allow rules: these tools then read the working directory
+            # freely, and dontAsk refuses reads anywhere else. The deny rule
+            # also beats allow rules the repo's own .claude/settings.json adds.
+            "--disallowedTools", "Read(~/**)",
             "--strict-mcp-config",
             # Skip the user's settings, plugins and hooks. A one-word reply
             # measured 16k input tokens without this and 6k with it.
@@ -90,7 +151,7 @@ def build_command(
         argv = [
             "codex", "exec",
             "-C", str(cwd),
-            "-s", "read-only",
+            *codex_read_only_config(),
             "--skip-git-repo-check",
             "--color", "never",
             "-o", str(last_message_file),
@@ -102,7 +163,12 @@ def build_command(
         argv.append("-")
         return argv
     elif spec.kind == "agy":
-        argv = ["agy", "-p", AGY_POINTER, "--sandbox", "--output-format", "json"]
+        argv = [
+            "agy", "-p", AGY_POINTER,
+            "--sandbox",
+            "--settings", json.dumps(AGY_SETTINGS),
+            "--output-format", "json",
+        ]
         if schema is not None:
             argv += ["--json-schema", json.dumps(schema)]
     else:
@@ -132,6 +198,12 @@ def parse_output(
             data = json.loads(stdout)
             if data.get("status") != "SUCCESS":
                 return AgentResult(member, False, error=f"agy status {data.get('status')}: {data.get('response')}")
+            # A denied tool call ends the turn early but still reports SUCCESS,
+            # with an empty or partial response.
+            denied = data.get("denied_actions")
+            if denied:
+                actions = ", ".join(sorted({d.get("action", "?") for d in denied}))
+                return AgentResult(member, False, error=f"agy stopped after a denied {actions} call")
             text = data.get("response") or ""
             structured = data.get("structured_output")
         elif spec.kind == "codex":
@@ -164,8 +236,8 @@ async def run_agent(
 ) -> AgentResult:
     """Run one agent turn. Failures come back as ok=False with the reason.
 
-    cwd should be a disposable copy owned by this call alone: agy writes its
-    prompt file there, and agy can edit files.
+    cwd should be a disposable copy owned by this call alone, because agy
+    reads its prompt file from there.
     """
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="council-agent-") as tmp:
