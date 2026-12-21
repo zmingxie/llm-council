@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import stat
+import tempfile
 import time
 from pathlib import Path
 
@@ -29,8 +30,9 @@ def test_claude_command_grants_only_read_tools(tmp_path):
     assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
     assert "--strict-mcp-config" in argv
     assert argv[argv.index("--setting-sources") + 1] == "project"
-    allowed = argv[argv.index("--allowedTools") + 1: argv.index("--allowedTools") + 4]
-    assert allowed == ["Read", "Grep", "Glob"]
+    # A bare "Read" allow rule would let dontAsk read any file on the machine.
+    assert "--allowedTools" not in argv
+    assert argv[argv.index("--disallowedTools") + 1] == "Read(~/**)"
     assert json.loads(argv[argv.index("--json-schema") + 1]) == SCHEMA
     assert argv[-2:] == ["--model", "sonnet"]
 
@@ -39,7 +41,19 @@ def test_codex_command_is_read_only_and_prompt_last(tmp_path):
     argv = build_command(AgentSpec("codex", "gpt-5"), tmp_path, SCHEMA,
                          tmp_path / "s.json", tmp_path / "last.txt")
     assert argv[:2] == ["codex", "exec"]
-    assert argv[argv.index("-s") + 1] == "read-only"
+    # The read-only sandbox reads the whole disk, so a permission profile
+    # replaces it. Key names come from the codex permissions docs.
+    assert "-s" not in argv
+    overrides = [argv[i + 1] for i, a in enumerate(argv) if a == "-c"]
+    assert 'web_search="disabled"' in overrides
+    assert 'default_permissions="llm-council"' in overrides
+    profile = next(o for o in overrides if o.startswith("permissions.llm-council.filesystem="))
+    assert '":minimal"="read"' in profile
+    assert '":workspace_roots"={"."="read"}' in profile
+    assert '"write"' not in profile
+    # Measured: :minimal alone let codex read and write /private/tmp.
+    assert f'{json.dumps(os.path.realpath("/tmp"))}="deny"' in profile
+    assert f'{json.dumps(os.path.realpath(tempfile.gettempdir()))}="deny"' in profile
     assert argv[argv.index("-C") + 1] == str(tmp_path)
     assert argv[argv.index("--output-schema") + 1] == str(tmp_path / "s.json")
     assert argv[argv.index("-o") + 1] == str(tmp_path / "last.txt")
