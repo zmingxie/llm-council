@@ -36,13 +36,16 @@ AGY_POINTER = (
 # headless agy soft-denies every action that would need approval, which covers
 # reads outside the workspace. The deny rules block what is left: file writes,
 # shell commands (a shell can write and read anywhere the sandbox allows, such
-# as the temp dir), MCP tools and web access.
+# as the temp dir), MCP tools and web access. Deny beats allow, so the home
+# rule also overrides read grants saved in the user's agy settings. Snapshots
+# live in the system temp dir, outside home.
 AGY_SETTINGS = {
     "agentMode": "",
     "toolPermission": "request-review",
     "allowNonWorkspaceAccess": False,
     "permissions": {
         "deny": [
+            f"read_file({Path.home()})",
             "write_file(*)",
             "command(*)",
             "mcp(*)",

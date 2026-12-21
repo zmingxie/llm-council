@@ -63,8 +63,9 @@ def test_agy_command_is_read_only(tmp_path):
     assert settings["toolPermission"] == "request-review"
     assert settings["allowNonWorkspaceAccess"] is False
     assert set(settings["permissions"]["deny"]) >= {
+        f"read_file({Path.home()})",
         "write_file(*)", "command(*)", "mcp(*)", "read_url(*)", "execute_url(*)"}
-    assert "read_file" not in json.dumps(settings["permissions"])
+    assert "read_file(*)" not in settings["permissions"]["deny"]
 
 
 def test_parse_fails_agy_turn_ended_by_denied_tool():
