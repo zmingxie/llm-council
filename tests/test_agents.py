@@ -49,7 +49,30 @@ def test_codex_command_is_read_only_and_prompt_last(tmp_path):
 
 def test_agy_command_points_at_prompt_file(tmp_path):
     argv = build_command(AgentSpec("agy"), tmp_path, None, None, None)
-    assert argv == ["agy", "-p", AGY_POINTER, "--sandbox", "--output-format", "json"]
+    assert argv[:3] == ["agy", "-p", AGY_POINTER]
+    assert "--sandbox" in argv
+    assert argv[argv.index("--output-format") + 1] == "json"
+
+
+def test_agy_command_is_read_only(tmp_path):
+    # Expected values come from agy's permissions docs: agentMode "" is the
+    # default mode, and these deny rules block writes, shell, MCP and web.
+    argv = build_command(AgentSpec("agy"), tmp_path, None, None, None)
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    assert settings["agentMode"] == ""
+    assert settings["toolPermission"] == "request-review"
+    assert settings["allowNonWorkspaceAccess"] is False
+    assert set(settings["permissions"]["deny"]) >= {
+        "write_file(*)", "command(*)", "mcp(*)", "read_url(*)", "execute_url(*)"}
+    assert "read_file" not in json.dumps(settings["permissions"])
+
+
+def test_parse_fails_agy_turn_ended_by_denied_tool():
+    # Real agy output after a read outside the workspace was soft-denied.
+    stdout = (FIXTURES / "agy_denied.json").read_text()
+    result = parse_output(AgentSpec("agy"), stdout, None, want_structured=False)
+    assert not result.ok
+    assert "denied read_file" in result.error
 
 
 # Fixtures are real outputs of each CLI asked to reply "pong" under the
