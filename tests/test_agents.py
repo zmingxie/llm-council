@@ -29,7 +29,8 @@ def test_claude_command_grants_only_read_tools(tmp_path):
     assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
     assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
     assert "--strict-mcp-config" in argv
-    assert argv[argv.index("--setting-sources") + 1] == "project"
+    # Project settings would run the repo's own hooks and apiKeyHelper commands.
+    assert argv[argv.index("--setting-sources") + 1] == ""
     # A bare "Read" allow rule would let dontAsk read any file on the machine.
     assert "--allowedTools" not in argv
     assert argv[argv.index("--disallowedTools") + 1] == "Read(~/**)"

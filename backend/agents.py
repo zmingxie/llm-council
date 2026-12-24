@@ -138,12 +138,13 @@ def build_command(
             "--tools", "Read,Grep,Glob",
             # No allow rules: these tools then read the working directory
             # freely, and dontAsk refuses reads anywhere else. The deny rule
-            # also beats allow rules the repo's own .claude/settings.json adds.
+            # covers home even so.
             "--disallowedTools", "Read(~/**)",
             "--strict-mcp-config",
-            # Skip the user's settings, plugins and hooks. A one-word reply
-            # measured 16k input tokens without this and 6k with it.
-            "--setting-sources", "project",
+            # Load no user or project settings. The repo's settings can run
+            # shell commands through hooks and through apiKeyHelper, which
+            # disableAllHooks does not stop. Members read CLAUDE.md as a file.
+            "--setting-sources", "",
         ]
         if schema is not None:
             argv += ["--json-schema", json.dumps(schema)]

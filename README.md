@@ -94,7 +94,7 @@ Each agent call runs in its own temporary copy of the repository, which is delet
 
 Each CLI is limited in its own way:
 
-- **Claude Code** gets only the `Read`, `Grep` and `Glob` tools and no MCP servers. It loads only the project's own settings, so your user settings, plugins and hooks do not load. It has no allow rules, so in `dontAsk` mode it refuses reads outside the copy. A deny rule for your home directory overrides any allow rule in the repository's own settings.
+- **Claude Code** gets only the `Read`, `Grep` and `Glob` tools and no MCP servers. It loads neither your settings nor the repository's, so hooks and helper commands from `.claude/settings.json` do not run. It has no allow rules, so in `dontAsk` mode it refuses reads outside the copy, and a deny rule covers your home directory.
 - **Codex** runs under a permission profile that can read only the copy, the system paths its tools need and its own install directory. The profile denies the temp directories and turns off network access and web search.
 - **Antigravity** gets session-only `--settings`. They select the default mode in place of `auto`, and deny file writes, reads under your home directory, shell commands, MCP tools and web page fetches. In headless mode it then refuses every read outside the copy too.
 
