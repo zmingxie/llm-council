@@ -120,7 +120,7 @@ Users can read every raw output in the tabs and compare it with the extracted ra
 - **Imports**: backend modules use relative imports, so run them from the project root with `python -m backend.main`, not from inside `backend/`.
 - **Ports**: the backend uses 8001 because the owner had another app on 8000. The frontend uses 5173, the Vite default. To change the backend port, edit `backend/main.py`, `frontend/src/api.js` and the messages in `start.sh`. To change the frontend port, also edit the CORS origins in `main.py`.
 - **Markdown**: wrap every `ReactMarkdown` in an element with the `markdown-content` class from `index.css`, or the spacing breaks.
-- **Models**: when you change models, update `backend/config.py`, the defaults in `backend/cli.py`, the README examples and `tests/test_cli.py` together. The names can differ between the two, because `agy` names include the effort (`gemini-4-neon-high`). Claude Opus is the chairman of both councils by the owner's preference.
+- **Models**: when you change models, update `backend/config.py`, the defaults in `backend/cli.py`, the README's Default models table and `tests/test_cli.py` together. The names can differ between the two, because `agy` names include the effort (`gemini-4-neon-high`). Claude Opus is the chairman of both councils by the owner's preference.
 - **Metadata**: `label_to_model` and `aggregate_rankings` are not stored. After a reload, Stage 2 shows "Response X" labels and no aggregate rankings.
 
 ## Testing
