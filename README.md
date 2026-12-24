@@ -48,13 +48,13 @@ Edit `backend/config.py` to customize the council:
 
 ```python
 COUNCIL_MODELS = [
-    "openai/gpt-5.1",
-    "google/gemini-3-pro-preview",
-    "anthropic/claude-sonnet-4.5",
-    "x-ai/grok-4",
+    "openai/gpt-6.3-astra",
+    "google/gemini-4-neon",
+    "anthropic/claude-opus-5.6",
+    "x-ai/grok-4.7",
 ]
 
-CHAIRMAN_MODEL = "google/gemini-3-pro-preview"
+CHAIRMAN_MODEL = "anthropic/claude-opus-5.6"
 ```
 
 ## Running the Application
@@ -88,7 +88,7 @@ uv run python -m backend.cli "Should the import step validate totals before or a
 uv run python -m backend.cli "Review this branch for correctness bugs." --repo ~/dev/myproject --diff-base main --out review.md
 ```
 
-- `--members` takes a comma-separated `kind[:model]` list (default `claude,codex,agy`), and `--chairman` takes one (default `claude`).
+- `--members` takes a comma-separated `kind[:model]` list (default `claude:claude-opus-5-6,codex:gpt-6.3-astra,agy:gemini-4-neon-high`), and `--chairman` takes one (default `claude:claude-opus-5-6`). Without `:model`, a member uses its CLI's own default model.
 - Stage 2 uses each CLI's JSON-schema output, so rankings are not parsed from free text.
 - A member that fails or times out (`--timeout`, default 900 s) is reported in the transcript, and the council carries on without it.
 - The transcript is Markdown: the final answer, the aggregate ranking, every answer and every review.
