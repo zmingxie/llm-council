@@ -10,6 +10,7 @@ import json
 import asyncio
 
 from . import storage
+from .config import GATEWAY_BASE_URL
 from .council import run_full_council, generate_conversation_title, stage1_collect_responses, stage2_collect_rankings, stage3_synthesize_final, calculate_aggregate_rankings
 
 app = FastAPI(title="LLM Council API")
@@ -196,4 +197,6 @@ async def send_message_stream(conversation_id: str, request: SendMessageRequest)
 
 if __name__ == "__main__":
     import uvicorn
+    if not GATEWAY_BASE_URL:
+        raise SystemExit("OPENAI_BASE_URL is not set. Start the app with `netlify dev:exec ./start.sh` (see README).")
     uvicorn.run(app, host="0.0.0.0", port=8001)

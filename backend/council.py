@@ -1,7 +1,7 @@
 """3-stage LLM Council orchestration."""
 
 from typing import List, Dict, Any, Tuple
-from .openrouter import query_models_parallel, query_model
+from .gateway import query_models_parallel, query_model
 from .config import COUNCIL_MODELS, CHAIRMAN_MODEL
 
 
@@ -275,7 +275,7 @@ Title:"""
     messages = [{"role": "user", "content": title_prompt}]
 
     # Use Claude Haiku 5.5 for title generation (fast and cheap)
-    response = await query_model("anthropic/claude-haiku-5.5", messages, timeout=30.0)
+    response = await query_model("claude-haiku-5-5", messages, timeout=30.0)
 
     if response is None:
         # Fallback to a generic title

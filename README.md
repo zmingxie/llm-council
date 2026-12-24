@@ -2,7 +2,7 @@
 
 ![llmcouncil](header.jpg)
 
-The idea of this repo is that instead of asking a question to your favorite LLM provider (e.g. OpenAI GPT 5.1, Google Gemini 3.0 Pro, Anthropic Claude Sonnet 4.5, xAI Grok 4, eg.c), you can group them into your "LLM Council". This repo is a simple, local web app that essentially looks like ChatGPT except it uses OpenRouter to send your query to multiple LLMs, it then asks them to review and rank each other's work, and finally a Chairman LLM produces the final response.
+The idea of this repo is that instead of asking a question to your favorite LLM provider (e.g. OpenAI GPT 5.1, Google Gemini 3.0 Pro, Anthropic Claude Sonnet 4.5, xAI Grok 4, eg.c), you can group them into your "LLM Council". This repo is a simple, local web app that essentially looks like ChatGPT except it uses Netlify AI Gateway to send your query to multiple LLMs, it then asks them to review and rank each other's work, and finally a Chairman LLM produces the final response.
 
 In a bit more detail, here is what happens when you submit a query:
 
@@ -32,15 +32,16 @@ npm install
 cd ..
 ```
 
-### 2. Configure API Key
+### 2. Connect Netlify AI Gateway
 
-Create a `.env` file in the project root:
+The web app calls every model through [Netlify AI Gateway](https://docs.netlify.com/build/ai-gateway/overview/), so you need no provider API keys. Usage is billed to your Netlify team's credits, and the team must be on a credit-based plan.
+
+You need the [Netlify CLI](https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/) and a Netlify project with at least one production deploy, because the gateway is off until then. A placeholder page is enough. The app itself runs only on your machine. Link this checkout to that project once:
 
 ```bash
-OPENROUTER_API_KEY=sk-or-v1-...
+netlify login
+netlify link --id <project-id>
 ```
-
-Get your API key at [openrouter.ai](https://openrouter.ai/). Make sure to purchase the credits you need, or sign up for automatic top up.
 
 ### 3. Configure Models (Optional)
 
@@ -48,27 +49,29 @@ Edit `backend/config.py` to customize the council:
 
 ```python
 COUNCIL_MODELS = [
-    "openai/gpt-6.3-astra",
-    "google/gemini-4-neon",
-    "anthropic/claude-opus-5.6",
-    "x-ai/grok-4.7",
+    "gpt-6.3-astra",
+    "gemini-4-neon",
+    "claude-opus-5-6",
+    "grok-4.7",
 ]
 
-CHAIRMAN_MODEL = "anthropic/claude-opus-5.6"
+CHAIRMAN_MODEL = "claude-opus-5-6"
 ```
 
 ## Running the Application
 
+`netlify dev:exec` gives the backend the gateway's URL and a temporary key. The key expires after two hours. When model calls start to fail after that, restart the app.
+
 **Option 1: Use the start script**
 ```bash
-./start.sh
+netlify dev:exec ./start.sh
 ```
 
 **Option 2: Run manually**
 
 Terminal 1 (Backend):
 ```bash
-uv run python -m backend.main
+netlify dev:exec uv run python -m backend.main
 ```
 
 Terminal 2 (Frontend):
@@ -81,7 +84,7 @@ Then open http://localhost:5173 in your browser.
 
 ## Council of local coding agents (CLI)
 
-`backend/cli.py` runs the same three stages with the coding-agent CLIs on this machine instead of OpenRouter: Claude Code (`claude`), Codex (`codex`) and Antigravity (`agy`). Each member reads the repository it is asked about, so the council can answer questions about real code. It uses each CLI's own sign-in, so no API key is needed.
+`backend/cli.py` runs the same three stages with the coding-agent CLIs on this machine instead of Netlify AI Gateway: Claude Code (`claude`), Codex (`codex`) and Antigravity (`agy`). Each member reads the repository it is asked about, so the council can answer questions about real code. It uses each CLI's own sign-in, so no API key is needed.
 
 ```bash
 uv run python -m backend.cli "Should the import step validate totals before or after dedup?" --repo ~/dev/myproject
@@ -99,7 +102,7 @@ Run the tests with `uv run pytest`.
 
 ## Tech Stack
 
-- **Backend:** FastAPI (Python 3.10+), async httpx, OpenRouter API
+- **Backend:** FastAPI (Python 3.10+), async httpx, Netlify AI Gateway
 - **Frontend:** React + Vite, react-markdown for rendering
 - **Storage:** JSON files in `data/conversations/`
 - **Package Management:** uv for Python, npm for JavaScript

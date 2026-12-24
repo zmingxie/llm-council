@@ -5,22 +5,21 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# OpenRouter API key
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+# Netlify AI Gateway. `netlify dev:exec` sets both variables. The gateway routes
+# by model name, so its OpenAI-format endpoint serves every provider's models.
+GATEWAY_API_KEY = os.getenv("OPENAI_API_KEY")
+GATEWAY_BASE_URL = os.getenv("OPENAI_BASE_URL")
 
-# Council members - list of OpenRouter model identifiers
+# Council members - list of Netlify AI Gateway model names
 COUNCIL_MODELS = [
-    "openai/gpt-6.3-astra",
-    "google/gemini-4-neon",
-    "anthropic/claude-opus-5.6",
-    "x-ai/grok-4.7",
+    "gpt-6.3-astra",
+    "gemini-4-neon",
+    "claude-opus-5-6",
+    "grok-4.7",
 ]
 
 # Chairman model - synthesizes final response
-CHAIRMAN_MODEL = "anthropic/claude-opus-5.6"
-
-# OpenRouter API endpoint
-OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
+CHAIRMAN_MODEL = "claude-opus-5-6"
 
 # Data directory for conversation storage
 DATA_DIR = "data/conversations"
