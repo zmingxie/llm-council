@@ -25,19 +25,22 @@ There are two councils, and they share the idea but no code:
 ## Commands
 
 ```bash
-uv sync && (cd frontend && npm install)           # install
+mise trust && mise install                        # Node.js and pnpm
+uv sync && (cd frontend && pnpm install)          # dependencies
 netlify link --name mxie-llm-council              # once per checkout or worktree
 netlify dev:exec ./start.sh                       # web app: backend and frontend
 netlify dev:exec -- uv run python -m backend.main # backend only
 uv run python -m backend.cli "Question?" --repo ~/dev/myproject
 uv run pytest                                     # makes no model calls
-(cd frontend && npm run lint)
-(cd frontend && npm run build)
+(cd frontend && pnpm run lint)
+(cd frontend && pnpm run build)
 ```
 
 `netlify dev:exec` needs the `--` when the wrapped command has flags of its own. Without it, the Netlify CLI tries to parse them.
 
-`npm run lint` reports 4 errors in `App.jsx` and `Sidebar.jsx` that come from upstream.
+`pnpm run lint` reports 4 errors in `App.jsx` and `Sidebar.jsx` that come from upstream.
+
+The frontend uses pnpm, where upstream uses npm. `mise.toml` and `packageManager` in `frontend/package.json` pin the same pnpm version, so change both together. If a merge from upstream brings back `package-lock.json`, delete it and run `pnpm install`.
 
 ## Netlify AI Gateway
 
