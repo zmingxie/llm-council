@@ -2,6 +2,11 @@
 
 # LLM Council - Start script
 
+if [ -z "$OPENAI_BASE_URL" ]; then
+  echo "OPENAI_BASE_URL is not set. Run: netlify dev:exec ./start.sh (see README)" >&2
+  exit 1
+fi
+
 echo "Starting LLM Council..."
 echo ""
 

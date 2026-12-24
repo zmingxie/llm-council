@@ -60,7 +60,7 @@ CHAIRMAN_MODEL = "claude-opus-5-6"
 
 ## Running the Application
 
-`netlify dev:exec` gives the backend the gateway's URL and a temporary key. The key expires after two hours. When model calls start to fail after that, restart the app.
+`netlify dev:exec` gives the backend the gateway's URL and a temporary key. The key expires after two hours. When the app reports a rejected key, restart it.
 
 **Option 1: Use the start script**
 ```bash
@@ -71,7 +71,7 @@ netlify dev:exec ./start.sh
 
 Terminal 1 (Backend):
 ```bash
-netlify dev:exec uv run python -m backend.main
+netlify dev:exec -- uv run python -m backend.main
 ```
 
 Terminal 2 (Frontend):

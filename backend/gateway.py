@@ -5,6 +5,10 @@ from typing import List, Dict, Any, Optional
 from .config import GATEWAY_API_KEY, GATEWAY_BASE_URL
 
 
+class GatewayAuthError(Exception):
+    """The gateway rejected the key, so no model can answer."""
+
+
 async def query_model(
     model: str,
     messages: List[Dict[str, str]],
@@ -20,6 +24,9 @@ async def query_model(
 
     Returns:
         Response dict with 'content' and optional 'reasoning_details', or None if failed
+
+    Raises:
+        GatewayAuthError: The key is expired or invalid
     """
     headers = {
         "Authorization": f"Bearer {GATEWAY_API_KEY}",
@@ -38,6 +45,11 @@ async def query_model(
                 headers=headers,
                 json=payload
             )
+            if response.status_code == 401:
+                raise GatewayAuthError(
+                    "Netlify AI Gateway rejected the key, which expires after two hours. "
+                    "Restart the app with `netlify dev:exec ./start.sh`, then ask again in a new conversation."
+                )
             response.raise_for_status()
 
             data = response.json()
@@ -48,6 +60,8 @@ async def query_model(
                 'reasoning_details': message.get('reasoning_details')
             }
 
+    except GatewayAuthError:
+        raise
     except Exception as e:
         print(f"Error querying model {model}: {e}")
         return None
