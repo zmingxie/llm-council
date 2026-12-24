@@ -59,7 +59,7 @@ uv run pytest                                     # makes no model calls
 **`gateway.py`**
 - `query_model()`: one async model query. Returns a dict with `content` and `reasoning_details`, or `None` on failure
 - `query_models_parallel()`: parallel queries with `asyncio.gather()`
-- A 401 raises `GatewayAuthError` instead of returning `None`, because an expired key fails every model
+- A 401 raises `GatewayAuthError` from `query_model()`. `query_models_parallel()` raises it only when every model gets a 401, because one 401 can be a provider problem
 
 **`council.py`** - The core logic
 - `stage1_collect_responses()`: parallel queries to all council models
@@ -109,7 +109,7 @@ The web app's Stage 2 prompt asks for an evaluation of each response, then a "FI
 
 ### Error handling
 - One failed model never fails the request. The council continues with the answers it has, and the backend prints the error.
-- A rejected gateway key stops the run, and the UI shows the message.
+- If the gateway rejects the key in Stage 1, the run stops and the UI shows the message. The non-streaming endpoint returns 502. If the key expires later in a run, the message takes the place of the final answer, and the finished stages are saved.
 - The CLI council lists failed members in the transcript.
 
 ### Transparency

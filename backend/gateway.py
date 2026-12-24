@@ -80,6 +80,9 @@ async def query_models_parallel(
 
     Returns:
         Dict mapping model identifier to response dict (or None if failed)
+
+    Raises:
+        GatewayAuthError: The gateway rejected the key for every model
     """
     import asyncio
 
@@ -87,7 +90,13 @@ async def query_models_parallel(
     tasks = [query_model(model, messages) for model in models]
 
     # Wait for all to complete
-    responses = await asyncio.gather(*tasks)
+    responses = await asyncio.gather(*tasks, return_exceptions=True)
+
+    # One rejected model may be a provider problem. All of them means a bad key.
+    rejected = [r for r in responses if isinstance(r, GatewayAuthError)]
+    if rejected and len(rejected) == len(responses):
+        raise rejected[0]
+    responses = [None if isinstance(r, GatewayAuthError) else r for r in responses]
 
     # Map models to their responses
     return {model: response for model, response in zip(models, responses)}

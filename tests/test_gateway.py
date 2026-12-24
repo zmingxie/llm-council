@@ -4,24 +4,24 @@ import json
 import httpx
 import pytest
 
-from backend import gateway
+from backend import council, gateway, main, storage
 
+REAL_CLIENT = httpx.AsyncClient  # fake_gateway patches httpx.AsyncClient
 MESSAGES = [{"role": "user", "content": "Hi"}]
 
 
 @pytest.fixture
 def fake_gateway(monkeypatch):
-    """Answer gateway requests with the given response and record them."""
+    """Answer gateway requests with a response, or a function of the request, and record them."""
     def install(response):
         seen = []
 
         def handler(request):
             seen.append(request)
-            return response
+            return response(request) if callable(response) else response
 
-        real_client = httpx.AsyncClient
         monkeypatch.setattr(gateway.httpx, "AsyncClient",
-                            lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+                            lambda **kw: REAL_CLIENT(transport=httpx.MockTransport(handler), **kw))
         monkeypatch.setattr(gateway, "GATEWAY_BASE_URL", "https://example.test/.netlify/ai")
         monkeypatch.setattr(gateway, "GATEWAY_API_KEY", "gateway-key")
         return seen
@@ -48,3 +48,47 @@ def test_rejected_key_raises_instead_of_dropping_every_model(fake_gateway):
 def test_other_failures_still_drop_only_that_model(fake_gateway):
     fake_gateway(httpx.Response(500))
     assert asyncio.run(gateway.query_model("gpt-6.3-astra", MESSAGES)) is None
+
+
+OK = {"choices": [{"message": {"role": "assistant", "content": "FINAL RANKING:\n1. Response A"}}]}
+
+
+def test_one_rejected_model_does_not_stop_the_others(fake_gateway):
+    fake_gateway(lambda r: httpx.Response(401) if json.loads(r.content)["model"] == "grok-4.7"
+                 else httpx.Response(200, json=OK))
+    result = asyncio.run(gateway.query_models_parallel(["gpt-6.3-astra", "grok-4.7"], MESSAGES))
+    assert result["grok-4.7"] is None
+    assert result["gpt-6.3-astra"]["content"].startswith("FINAL RANKING")
+
+
+def _post(path):
+    async def call():
+        async with REAL_CLIENT(transport=httpx.ASGITransport(app=main.app), base_url="http://test") as client:
+            conversation = (await client.post("/api/conversations", json={})).json()["id"]
+            return conversation, await client.post(f"/api/conversations/{conversation}/{path}", json={"content": "Q?"})
+    return asyncio.run(call())
+
+
+def test_key_that_expires_after_stage_1_keeps_the_answers(fake_gateway, monkeypatch, tmp_path):
+    monkeypatch.setattr(storage, "DATA_DIR", str(tmp_path))
+    first_prompt_only = lambda r: (httpx.Response(200, json=OK)
+                                   if json.loads(r.content)["messages"][0]["content"] == "Q?"
+                                   else httpx.Response(401))
+    fake_gateway(first_prompt_only)
+
+    conversation, response = _post("message/stream")
+
+    assert '"type": "complete"' in response.text
+    saved = storage.get_conversation(conversation)
+    answer = saved["messages"][-1]
+    assert [a["model"] for a in answer["stage1"]] == council.COUNCIL_MODELS
+    assert "Restart the app" in answer["stage3"]["response"]
+    assert saved["title"] == "New Conversation"
+
+
+def test_rejected_key_returns_502_with_the_reason(fake_gateway, monkeypatch, tmp_path):
+    monkeypatch.setattr(storage, "DATA_DIR", str(tmp_path))
+    fake_gateway(httpx.Response(401))
+    _, response = _post("message")
+    assert response.status_code == 502
+    assert "Restart the app" in response.json()["detail"]

@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import List, Dict, Any
 import uuid
@@ -11,6 +11,7 @@ import asyncio
 
 from . import storage
 from .config import GATEWAY_BASE_URL
+from .gateway import GatewayAuthError
 from .council import run_full_council, generate_conversation_title, stage1_collect_responses, stage2_collect_rankings, stage3_synthesize_final, calculate_aggregate_rankings
 
 app = FastAPI(title="LLM Council API")
@@ -23,6 +24,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(GatewayAuthError)
+async def gateway_auth_error(request, exc):
+    return JSONResponse(status_code=502, content={"detail": str(exc)})
 
 
 class CreateConversationRequest(BaseModel):
