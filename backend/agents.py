@@ -59,18 +59,26 @@ AGY_SETTINGS = {
 
 # Folders that agy loads hooks, plugins and MCP servers from. Those run commands
 # outside its permission rules, and agy documents no setting that turns them off.
-AGY_CONFIG_DIRS = {".agents", "_agents", ".agent", "_agent"}
+AGY_CONFIG_DIRS = (".agents", "_agents", ".agent", "_agent")
 
 
-def remove_agy_config(cwd: Path) -> None:
-    """Delete the repo's own agy configuration from a disposable copy."""
-    for path in cwd.iterdir():
-        # Compare in lower case, because macOS opens ".Agents" as ".agents".
-        if path.name.lower() in AGY_CONFIG_DIRS:
-            if path.is_dir() and not path.is_symlink():
-                shutil.rmtree(path)
-            else:
-                path.unlink()
+def remove_agy_config(cwd: Path) -> List[str]:
+    """Delete the repo's own agy configuration from a disposable copy.
+
+    Returns the names removed. Each name is opened, not compared with a
+    listing, because macOS also opens ".Agents" and ".agent\u017f" as ".agents".
+    """
+    removed = []
+    for name in AGY_CONFIG_DIRS:
+        path = cwd / name
+        if not os.path.lexists(path):
+            continue
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+        removed.append(name)
+    return removed
 
 
 CODEX_PROFILE = "llm-council"
@@ -268,7 +276,12 @@ async def run_agent(
         argv = build_command(spec, cwd, schema, schema_file, last_message_file)
         stdin_data = prompt.encode()
         if spec.kind == "agy":
-            remove_agy_config(cwd)
+            removed = remove_agy_config(cwd)
+            if removed:
+                prompt += (
+                    f"\n\nNote: {', '.join(removed)} at the repository root exist in the commit but were "
+                    "left out of your copy. Do not report them or their files as missing."
+                )
             (cwd / AGY_PROMPT_FILE).write_text(prompt)
             stdin_data = b""
         try:

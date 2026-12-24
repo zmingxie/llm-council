@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from backend.agents import AGY_POINTER, AGY_PROMPT_FILE, AgentSpec, build_command, parse_output, run_agent
+from backend.agents import (AGY_POINTER, AGY_PROMPT_FILE, AgentSpec, build_command, parse_output,
+                            remove_agy_config, run_agent)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"],
@@ -220,3 +221,14 @@ def test_agy_runs_without_the_repos_own_agy_config(fake_bin, tmp_path):
 
     assert result.text.split() == [".council-prompt.md", "src"]
     assert (outside / "keep.txt").exists()
+    prompt = (work / ".council-prompt.md").read_text()
+    assert prompt.startswith("the prompt")
+    assert ".agents, _agents, .agent, _agent at the repository root" in prompt
+
+
+@pytest.mark.parametrize("name", [".Agents", ".agent\u017f"])
+def test_agy_config_is_removed_under_any_name_the_file_system_accepts(tmp_path, name):
+    (tmp_path / name).mkdir()
+    (tmp_path / name / "hooks.json").write_text("{}")
+    remove_agy_config(tmp_path)
+    assert not (tmp_path / ".agents" / "hooks.json").exists()

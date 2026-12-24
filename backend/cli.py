@@ -49,7 +49,8 @@ READ_ONLY_NOTE = (
     "You are one member of a review council. The working directory is a read-only "
     "snapshot of the repository at commit {commit}. First read "
     "AGENTS.md, CLAUDE.md, .claude/CLAUDE.md and .claude/rules/, whichever are present, "
-    "and any file they import with @. Then read whatever code you need, with any "
+    "and any file inside the working directory that they import with @. Skip imports "
+    "that start with ~ or / or lead outside it, because those reads are refused. Then read whatever code you need, with any "
     "CLAUDE.md in the folders you read. Do not edit files or run commands "
     "that change anything. Answer in Markdown."
 )
