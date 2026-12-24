@@ -6,7 +6,7 @@ from .config import GATEWAY_API_KEY, GATEWAY_BASE_URL
 
 
 class GatewayAuthError(Exception):
-    """The gateway rejected the key, so no model can answer."""
+    """The gateway answered 401, usually because the key expired."""
 
 
 async def query_model(
@@ -47,8 +47,9 @@ async def query_model(
             )
             if response.status_code == 401:
                 raise GatewayAuthError(
-                    "Netlify AI Gateway rejected the key, which expires after two hours. "
-                    "Restart the app with `netlify dev:exec ./start.sh`, then ask again in a new conversation."
+                    f"Netlify AI Gateway rejected the request for {model} (401). Its key expires after two "
+                    "hours. Restart the app with `netlify dev:exec ./start.sh`, then ask again in a new "
+                    "conversation. If a restart does not help, the problem is with that model."
                 )
             response.raise_for_status()
 
@@ -60,7 +61,8 @@ async def query_model(
                 'reasoning_details': message.get('reasoning_details')
             }
 
-    except GatewayAuthError:
+    except GatewayAuthError as e:
+        print(f"Error querying model {model}: {e}")
         raise
     except Exception as e:
         print(f"Error querying model {model}: {e}")

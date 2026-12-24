@@ -109,7 +109,7 @@ The web app's Stage 2 prompt asks for an evaluation of each response, then a "FI
 
 ### Error handling
 - One failed model never fails the request. The council continues with the answers it has, and the backend prints the error.
-- If the gateway rejects the key in Stage 1, the run stops and the UI shows the message. The non-streaming endpoint returns 502. If the key expires later in a run, the message takes the place of the final answer, and the finished stages are saved.
+- If the gateway rejects the key in Stage 1, the run stops and the UI shows the message. The non-streaming endpoint returns 502. If the key expires later in a run, the message takes the place of the final answer. In both cases the message and the finished stages are saved.
 - The CLI council lists failed members in the transcript.
 
 ### Transparency

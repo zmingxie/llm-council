@@ -31,6 +31,13 @@ async def gateway_auth_error(request, exc):
     return JSONResponse(status_code=502, content={"detail": str(exc)})
 
 
+def save_auth_error(conversation_id: str, error: GatewayAuthError):
+    """Store the reason as the answer, so a reload still shows it."""
+    storage.add_assistant_message(
+        conversation_id, [], [], {"model": "error", "response": f"Error: {error}"}
+    )
+
+
 class CreateConversationRequest(BaseModel):
     """Request to create a new conversation."""
     pass
@@ -109,9 +116,13 @@ async def send_message(conversation_id: str, request: SendMessageRequest):
         storage.update_conversation_title(conversation_id, title)
 
     # Run the 3-stage council process
-    stage1_results, stage2_results, stage3_result, metadata = await run_full_council(
-        request.content
-    )
+    try:
+        stage1_results, stage2_results, stage3_result, metadata = await run_full_council(
+            request.content
+        )
+    except GatewayAuthError as e:
+        save_auth_error(conversation_id, e)
+        raise
 
     # Add assistant message with all stages
     storage.add_assistant_message(
@@ -186,6 +197,10 @@ async def send_message_stream(conversation_id: str, request: SendMessageRequest)
 
             # Send completion event
             yield f"data: {json.dumps({'type': 'complete'})}\n\n"
+
+        except GatewayAuthError as e:
+            save_auth_error(conversation_id, e)
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
 
         except Exception as e:
             # Send error event

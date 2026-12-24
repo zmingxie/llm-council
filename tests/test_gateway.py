@@ -86,9 +86,17 @@ def test_key_that_expires_after_stage_1_keeps_the_answers(fake_gateway, monkeypa
     assert saved["title"] == "New Conversation"
 
 
-def test_rejected_key_returns_502_with_the_reason(fake_gateway, monkeypatch, tmp_path):
+@pytest.mark.parametrize("path, status", [("message", 502), ("message/stream", 200)])
+def test_rejected_key_is_reported_saved_and_logged(fake_gateway, monkeypatch, tmp_path, capsys, path, status):
     monkeypatch.setattr(storage, "DATA_DIR", str(tmp_path))
     fake_gateway(httpx.Response(401))
-    _, response = _post("message")
-    assert response.status_code == 502
-    assert "Restart the app" in response.json()["detail"]
+
+    conversation, response = _post(path)
+
+    assert response.status_code == status
+    assert "Restart the app" in response.text
+    saved = storage.get_conversation(conversation)["messages"]
+    assert [m["role"] for m in saved] == ["user", "assistant"]
+    assert "Restart the app" in saved[-1]["stage3"]["response"]
+    log = capsys.readouterr().out
+    assert all(f"Error querying model {m}" in log for m in council.COUNCIL_MODELS)
