@@ -32,13 +32,14 @@ To change the web app's models, edit `COUNCIL_MODELS` and `CHAIRMAN_MODEL` in `b
 
 ### Set up
 
-You need [uv](https://docs.astral.sh/uv/), Node.js, the [Netlify CLI](https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/) and a Netlify team on a credit-based plan. You don't need any provider API keys, because Netlify bills the usage to your team's credits.
+You need [uv](https://docs.astral.sh/uv/), [mise](https://mise.jdx.dev/), the [Netlify CLI](https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/) and a Netlify team on a credit-based plan. You don't need any provider API keys, because Netlify bills the usage to your team's credits.
 
-1. Install the dependencies:
+1. Install Node.js and pnpm at the versions in `mise.toml`, then the dependencies:
 
    ```bash
+   mise trust && mise install
    uv sync
-   (cd frontend && npm install)
+   (cd frontend && pnpm install)
    ```
 
 2. Create a Netlify project and give it one production deploy. The [AI Gateway](https://docs.netlify.com/build/ai-gateway/overview/) is off until then. A placeholder page is enough, because the app itself runs only on your machine.
@@ -60,7 +61,7 @@ Then open http://localhost:5173. Each conversation holds one question. Conversat
 
 `netlify dev:exec` gives the backend a temporary gateway key, which expires after two hours. When the app reports a rejected key, restart it.
 
-To run the two servers in separate terminals, start the backend with `netlify dev:exec -- uv run python -m backend.main`, and the frontend with `npm run dev` in `frontend/`.
+To run the two servers in separate terminals, start the backend with `netlify dev:exec -- uv run python -m backend.main`, and the frontend with `pnpm run dev` in `frontend/`.
 
 ## CLI council
 
@@ -108,7 +109,7 @@ Antigravity also has these known limits:
 
 ```bash
 uv run pytest
-(cd frontend && npm run build)
+(cd frontend && pnpm run build)
 ```
 
 The backend is FastAPI with httpx, and the frontend is React with Vite. `CLAUDE.md` has the technical notes.
