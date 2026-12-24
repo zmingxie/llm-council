@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from backend.agents import AGY_POINTER, AGY_PROMPT_FILE, AgentSpec, build_command, parse_output, run_agent
+from backend.agents import (AGY_POINTER, AGY_PROMPT_FILE, AgentSpec, build_command, parse_output,
+                            remove_agy_config, run_agent)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"],
@@ -29,7 +30,8 @@ def test_claude_command_grants_only_read_tools(tmp_path):
     assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
     assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
     assert "--strict-mcp-config" in argv
-    assert argv[argv.index("--setting-sources") + 1] == "project"
+    # Project settings would run the repo's own hooks and apiKeyHelper commands.
+    assert argv[argv.index("--setting-sources") + 1] == ""
     # A bare "Read" allow rule would let dontAsk read any file on the machine.
     assert "--allowedTools" not in argv
     assert argv[argv.index("--disallowedTools") + 1] == "Read(~/**)"
@@ -202,3 +204,31 @@ def _alive(pid: int) -> bool:
 def test_run_agent_missing_binary(fake_bin, tmp_path):
     result = asyncio.run(run_agent(AgentSpec("codex"), "q", tmp_path))
     assert not result.ok and result.error == "codex is not on PATH"
+
+
+def test_agy_runs_without_the_repos_own_agy_config(fake_bin, tmp_path):
+    work = tmp_path / "work"
+    for name in (".agents", "_agents", ".agent", "_agent", "src"):
+        (work / name).mkdir(parents=True)
+        (work / name / "hooks.json").write_text("{}")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("x")
+    (work / ".agents" / "link").symlink_to(outside)
+    _fake_cli(fake_bin, "agy", """printf '{"status": "SUCCESS", "response": "%s"}' "$(ls -A | tr '\\n' ' ')"\n""")
+
+    result = asyncio.run(run_agent(AgentSpec("agy"), "the prompt", work))
+
+    assert result.text.split() == [".council-prompt.md", "src"]
+    assert (outside / "keep.txt").exists()
+    prompt = (work / ".council-prompt.md").read_text()
+    assert prompt.startswith("the prompt")
+    assert ".agents, _agents, .agent, _agent at the repository root" in prompt
+
+
+@pytest.mark.parametrize("name", [".Agents", ".agent\u017f"])
+def test_agy_config_is_removed_under_any_name_the_file_system_accepts(tmp_path, name):
+    (tmp_path / name).mkdir()
+    (tmp_path / name / "hooks.json").write_text("{}")
+    remove_agy_config(tmp_path)
+    assert not (tmp_path / ".agents" / "hooks.json").exists()

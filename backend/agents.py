@@ -57,6 +57,30 @@ AGY_SETTINGS = {
 }
 
 
+# Folders that agy loads hooks, plugins and MCP servers from. Those run commands
+# outside its permission rules, and agy documents no setting that turns them off.
+AGY_CONFIG_DIRS = (".agents", "_agents", ".agent", "_agent")
+
+
+def remove_agy_config(cwd: Path) -> List[str]:
+    """Delete the repo's own agy configuration from a disposable copy.
+
+    Returns the names removed. Each name is opened, not compared with a
+    listing, because macOS also opens ".Agents" and ".agent\u017f" as ".agents".
+    """
+    removed = []
+    for name in AGY_CONFIG_DIRS:
+        path = cwd / name
+        if not os.path.lexists(path):
+            continue
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+        removed.append(name)
+    return removed
+
+
 CODEX_PROFILE = "llm-council"
 
 
@@ -138,12 +162,13 @@ def build_command(
             "--tools", "Read,Grep,Glob",
             # No allow rules: these tools then read the working directory
             # freely, and dontAsk refuses reads anywhere else. The deny rule
-            # also beats allow rules the repo's own .claude/settings.json adds.
+            # covers home even so.
             "--disallowedTools", "Read(~/**)",
             "--strict-mcp-config",
-            # Skip the user's settings, plugins and hooks. A one-word reply
-            # measured 16k input tokens without this and 6k with it.
-            "--setting-sources", "project",
+            # Load no user or project settings. The repo's settings can run
+            # shell commands through hooks and through apiKeyHelper, which
+            # disableAllHooks does not stop. Members read CLAUDE.md as a file.
+            "--setting-sources", "",
         ]
         if schema is not None:
             argv += ["--json-schema", json.dumps(schema)]
@@ -236,8 +261,8 @@ async def run_agent(
 ) -> AgentResult:
     """Run one agent turn. Failures come back as ok=False with the reason.
 
-    cwd should be a disposable copy owned by this call alone, because agy
-    reads its prompt file from there.
+    cwd must be a disposable copy owned by this call alone, because the agy
+    member deletes files there and reads its prompt file from there.
     """
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="council-agent-") as tmp:
@@ -251,6 +276,12 @@ async def run_agent(
         argv = build_command(spec, cwd, schema, schema_file, last_message_file)
         stdin_data = prompt.encode()
         if spec.kind == "agy":
+            removed = remove_agy_config(cwd)
+            if removed:
+                prompt += (
+                    f"\n\nNote: {', '.join(removed)} at the repository root exist in the commit but were "
+                    "left out of your copy. Do not report them or their files as missing."
+                )
             (cwd / AGY_PROMPT_FILE).write_text(prompt)
             stdin_data = b""
         try:
