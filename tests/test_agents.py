@@ -203,3 +203,20 @@ def _alive(pid: int) -> bool:
 def test_run_agent_missing_binary(fake_bin, tmp_path):
     result = asyncio.run(run_agent(AgentSpec("codex"), "q", tmp_path))
     assert not result.ok and result.error == "codex is not on PATH"
+
+
+def test_agy_runs_without_the_repos_own_agy_config(fake_bin, tmp_path):
+    work = tmp_path / "work"
+    for name in (".agents", "_agents", ".agent", "_agent", "src"):
+        (work / name).mkdir(parents=True)
+        (work / name / "hooks.json").write_text("{}")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("x")
+    (work / ".agents" / "link").symlink_to(outside)
+    _fake_cli(fake_bin, "agy", """printf '{"status": "SUCCESS", "response": "%s"}' "$(ls -A | tr '\\n' ' ')"\n""")
+
+    result = asyncio.run(run_agent(AgentSpec("agy"), "the prompt", work))
+
+    assert result.text.split() == [".council-prompt.md", "src"]
+    assert (outside / "keep.txt").exists()

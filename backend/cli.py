@@ -47,8 +47,10 @@ REVIEW_SCHEMA: Dict[str, Any] = {
 
 READ_ONLY_NOTE = (
     "You are one member of a review council. The working directory is a read-only "
-    "snapshot of the repository at commit {commit}. Read AGENTS.md or CLAUDE.md first "
-    "if present, and read whatever code you need. Do not edit files or run commands "
+    "snapshot of the repository at commit {commit}. First read "
+    "AGENTS.md, CLAUDE.md, .claude/CLAUDE.md and .claude/rules/, whichever are present, "
+    "and any file they import with @. Then read whatever code you need, with any "
+    "CLAUDE.md in the folders you read. Do not edit files or run commands "
     "that change anything. Answer in Markdown."
 )
 

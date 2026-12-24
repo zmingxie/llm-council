@@ -96,12 +96,12 @@ Each CLI is limited in its own way:
 
 - **Claude Code** gets only the `Read`, `Grep` and `Glob` tools and no MCP servers. It loads neither your settings nor the repository's, so hooks and helper commands from `.claude/settings.json` do not run. It has no allow rules, so in `dontAsk` mode it refuses reads outside the copy, and a deny rule covers your home directory.
 - **Codex** runs under a permission profile that can read only the copy, the system paths its tools need and its own install directory. The profile denies the temp directories and turns off network access and web search.
-- **Antigravity** gets session-only `--settings`. They select the default mode in place of `auto`, and deny file writes, reads under your home directory, shell commands, MCP tools and web page fetches. In headless mode it then refuses every read outside the copy too.
+- **Antigravity** gets session-only `--settings`. They select the default mode in place of `auto`, and deny file writes, reads under your home directory, shell commands, MCP tools and web page fetches. In headless mode it then refuses every read outside the copy too. Its copy leaves out `.agents`, `_agents`, `.agent` and `_agent`, because hooks and MCP servers defined there would run outside these rules.
 
 Antigravity also has these known limits:
 
 - No setting turns off its web search, so a search query can still carry repository text to Google Search.
-- Hooks that the repository commits in `.agents/hooks.json` still run, outside these rules.
+- It can't see rules or skills that the repository keeps in the folders left out of its copy.
 - A refused tool call ends its turn early, so the council counts that member as failed.
 - It has no search tool without a shell, so it reads whole files, which is slower on large repositories.
 

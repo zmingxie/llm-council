@@ -57,6 +57,22 @@ AGY_SETTINGS = {
 }
 
 
+# Folders that agy loads hooks, plugins and MCP servers from. Those run commands
+# outside its permission rules, and agy documents no setting that turns them off.
+AGY_CONFIG_DIRS = {".agents", "_agents", ".agent", "_agent"}
+
+
+def remove_agy_config(cwd: Path) -> None:
+    """Delete the repo's own agy configuration from a disposable copy."""
+    for path in cwd.iterdir():
+        # Compare in lower case, because macOS opens ".Agents" as ".agents".
+        if path.name.lower() in AGY_CONFIG_DIRS:
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+
+
 CODEX_PROFILE = "llm-council"
 
 
@@ -237,8 +253,8 @@ async def run_agent(
 ) -> AgentResult:
     """Run one agent turn. Failures come back as ok=False with the reason.
 
-    cwd should be a disposable copy owned by this call alone, because agy
-    reads its prompt file from there.
+    cwd must be a disposable copy owned by this call alone, because the agy
+    member deletes files there and reads its prompt file from there.
     """
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="council-agent-") as tmp:
@@ -252,6 +268,7 @@ async def run_agent(
         argv = build_command(spec, cwd, schema, schema_file, last_message_file)
         stdin_data = prompt.encode()
         if spec.kind == "agy":
+            remove_agy_config(cwd)
             (cwd / AGY_PROMPT_FILE).write_text(prompt)
             stdin_data = b""
         try:
