@@ -20,8 +20,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from .agents import AgentResult, AgentSpec, run_agent
 from .snapshot import diff_text, export_snapshot, resolve_commit
 
-DEFAULT_MEMBERS = "claude,codex,agy"
-DEFAULT_CHAIRMAN = "claude"
+DEFAULT_MEMBERS = "claude:claude-opus-5-6,codex:gpt-6.3-astra,agy:gemini-4-neon-high"
+DEFAULT_CHAIRMAN = "claude:claude-opus-5-6"
 
 REVIEW_SCHEMA: Dict[str, Any] = {
     "type": "object",

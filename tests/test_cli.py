@@ -3,7 +3,8 @@ import subprocess
 from pathlib import Path
 
 from backend.agents import AgentResult, AgentSpec
-from backend.cli import REVIEW_SCHEMA, clean_ranking, main, render_markdown, review_is_valid, run_council
+from backend.cli import (REVIEW_SCHEMA, clean_ranking, main, parse_args, render_markdown, review_is_valid,
+                         run_council)
 from backend.snapshot import diff_text, export_snapshot
 
 
@@ -132,3 +133,13 @@ def test_empty_question_is_rejected_before_any_agent_runs(tmp_path, monkeypatch)
     monkeypatch.setattr("sys.stdin", io.StringIO("  \n"))
     with pytest.raises(SystemExit, match="question is empty"):
         main(["-", "--repo", str(tmp_path)])
+
+
+def test_defaults_pin_one_model_per_cli_with_opus_as_chairman():
+    args = parse_args(["Q?"])
+    assert [AgentSpec.parse(m) for m in args.members.split(",")] == [
+        AgentSpec("claude", "claude-opus-5-6"),
+        AgentSpec("codex", "gpt-6.3-astra"),
+        AgentSpec("agy", "gemini-4-neon-high"),
+    ]
+    assert AgentSpec.parse(args.chairman) == AgentSpec("claude", "claude-opus-5-6")
