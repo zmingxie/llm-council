@@ -1,7 +1,7 @@
 """3-stage LLM Council orchestration."""
 
 from typing import List, Dict, Any, Tuple
-from .openrouter import query_models_parallel, query_model
+from .gateway import GatewayAuthError, query_models_parallel, query_model
 from .config import COUNCIL_MODELS, CHAIRMAN_MODEL
 
 
@@ -95,7 +95,11 @@ Now provide your evaluation and ranking:"""
     messages = [{"role": "user", "content": ranking_prompt}]
 
     # Get rankings from all council models in parallel
-    responses = await query_models_parallel(COUNCIL_MODELS, messages)
+    try:
+        responses = await query_models_parallel(COUNCIL_MODELS, messages)
+    except GatewayAuthError:
+        # Keep the Stage 1 answers. Stage 3 reports the rejected key.
+        responses = {}
 
     # Format results
     stage2_results = []
@@ -159,7 +163,14 @@ Provide a clear, well-reasoned final answer that represents the council's collec
     messages = [{"role": "user", "content": chairman_prompt}]
 
     # Query the chairman model
-    response = await query_model(CHAIRMAN_MODEL, messages)
+    try:
+        response = await query_model(CHAIRMAN_MODEL, messages)
+    except GatewayAuthError as e:
+        # Return the reason as the answer, so the earlier stages are still saved
+        return {
+            "model": CHAIRMAN_MODEL,
+            "response": f"Error: {e}"
+        }
 
     if response is None:
         # Fallback if chairman fails
@@ -275,7 +286,10 @@ Title:"""
     messages = [{"role": "user", "content": title_prompt}]
 
     # Use Claude Haiku 5.5 for title generation (fast and cheap)
-    response = await query_model("anthropic/claude-haiku-5.5", messages, timeout=30.0)
+    try:
+        response = await query_model("claude-haiku-5-5", messages, timeout=30.0)
+    except GatewayAuthError:
+        response = None
 
     if response is None:
         # Fallback to a generic title

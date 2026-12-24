@@ -85,6 +85,16 @@
   font-style: italic;
 }
 
+.stage-error {
+  padding: 16px;
+  margin: 12px 0;
+  background: #fef2f2;
+  border-radius: 8px;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+  font-size: 14px;
+}
+
 .spinner {
   width: 20px;
   height: 20px;

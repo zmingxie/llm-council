@@ -163,6 +163,16 @@ function App() {
 
           case 'error':
             console.error('Stream error:', event.message);
+            setCurrentConversation((prev) => {
+              // The user may have opened another conversation since sending
+              if (prev?.id !== currentConversationId) return prev;
+              const messages = [...prev.messages];
+              const lastMsg = messages[messages.length - 1];
+              if (lastMsg?.role !== 'assistant') return prev;
+              lastMsg.error = event.message;
+              lastMsg.loading = null;
+              return { ...prev, messages };
+            });
             setIsLoading(false);
             break;
 
